@@ -84,7 +84,7 @@ def code_check(harness: str):
         src = extract_code(raw) + "\n\n" + textwrap.dedent(harness) + "\nprint('ALLPASS')\n"
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "t.py")
-            with open(p, "w") as fh:
+            with open(p, "w", encoding="utf-8") as fh:
                 fh.write(src)
             try:
                 r = subprocess.run([sys.executable, "-I", p], capture_output=True, text=True,
@@ -680,7 +680,7 @@ def main():
     report = {"model": a.model, "provider": a.provider, "timestamp": stamp, "runs": a.runs,
               "intelligence": overall, "stupidity_index": stupid, "tier": tier(stupid),
               "categories": cats, "red_flags": flags, "api_errors": errors, "tests": per_test}
-    with open(base + ".json", "w") as fh:
+    with open(base + ".json", "w", encoding="utf-8") as fh:
         json.dump(report, fh, indent=2)
     rows = "".join(
         f"<tr><td>{html.escape(p['id'])}</td><td>{p['diff']}</td>"
@@ -700,7 +700,7 @@ code{{font-size:12px;opacity:.8}}</style>
 <div class=big>{stupid:.1f}<small> / 100 stupid</small></div><p><b>{tier(stupid)}</b> &middot; intelligence {overall:.1f}</p>
 <p>{'Red flags: ' + html.escape('; '.join(flags)) if flags else 'No red flags.'}</p>{crow}
 <table><tr><td><b>test</b></td><td><b>diff</b></td><td><b>pass</b></td><td><b>sample</b></td></tr>{rows}</table>"""
-    with open(base + ".html", "w") as fh:
+    with open(base + ".html", "w", encoding="utf-8") as fh:
         fh.write(page)
     print(f" Saved {base}.json and {base}.html")
 
