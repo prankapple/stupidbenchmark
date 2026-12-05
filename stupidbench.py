@@ -21,6 +21,9 @@ Examples
   python stupidbench.py --provider openai --base-url http://localhost:11434/v1 \
       --model llama3.1 --api-key-env NONE
 
+  # Local model through tensorload (tl.from_pretrained(repo).chat(prompt))
+  python stupidbench.py --provider tensorload --model opencompose/compose1
+
   # Offline sanity check of the harness itself
   python stupidbench.py --provider mock-oracle --model oracle
   python stupidbench.py --provider mock-dumb   --model dumb
@@ -33,6 +36,7 @@ import urllib.error, urllib.request
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
+import threading
 from typing import Callable, List, Optional
 
 SYSTEM_DEFAULT = (
@@ -528,6 +532,32 @@ class OpenAICompat:
         return c if isinstance(c, str) else ""
 
 
+class TensorLoad:
+    """Local model via the tensorload library: tl.from_pretrained(repo).chat(prompt).
+    Loaded once and calls are serialized (a local model isn't thread-safe)."""
+    def __init__(self, model, key=None, max_tokens=None, temperature=None, base_url=None):
+        try:
+            import tensorload as tl
+        except ImportError:
+            sys.exit("The tensorload provider needs the tensorload package: pip install tensorload")
+        self.model = tl.from_pretrained(model)
+        self.lock = threading.Lock()
+
+    def complete(self, system, messages):
+        # chat() takes a single prompt string, so flatten system + history into one.
+        if len(messages) == 1 and not system:
+            prompt = messages[0]["content"]
+        else:
+            parts = [f"System: {system}"] if system else []
+            for m in messages:
+                parts.append(f"{m['role'].capitalize()}: {m['content']}")
+            parts.append("Assistant:")
+            prompt = "\n\n".join(parts)
+        with self.lock:
+            out = self.model.chat(prompt)
+        return out if isinstance(out, str) else str(out)
+
+
 class Mock:
     """oracle = always right (validates the harness), dumb = always wrong."""
     def __init__(self, mode):
@@ -571,7 +601,7 @@ def bar(p, w=20):
 
 def main():
     ap = argparse.ArgumentParser(description="StupidBench: how stupid is this model?")
-    ap.add_argument("--provider", choices=["anthropic", "openai", "mock-oracle", "mock-dumb"])
+    ap.add_argument("--provider", choices=["anthropic", "openai", "tensorload", "mock-oracle", "mock-dumb"])
     ap.add_argument("--model")
     ap.add_argument("--base-url")
     ap.add_argument("--api-key-env", help="env var holding the key (default per provider; NONE for no key)")
@@ -602,6 +632,8 @@ def main():
         ap.error("--provider and --model are required")
     if a.provider.startswith("mock"):
         provider = Mock(a.provider.split("-")[1])
+    elif a.provider == "tensorload":
+        provider = TensorLoad(a.model)
     else:
         env = a.api_key_env or ("ANTHROPIC_API_KEY" if a.provider == "anthropic" else "OPENAI_API_KEY")
         key = "" if env == "NONE" else os.environ.get(env, "")
