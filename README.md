@@ -5,7 +5,7 @@ A benchmark to determine how stupid a AI model is.
 StupidBench runs **80 auto-graded tests** against any model through its API and produces a **Stupidity Index** from 0 (galaxy brain) to 100 (sentient rock), plus per-category scores, red flags, and JSON/HTML reports.
 
 - Single file: `stupidbench.py`
-- No dependencies (Python standard library only, Python 3.8+)
+- No dependencies (Python standard library only, Python 3.8+). The one exception is the optional `tensorload` provider, which needs `pip install tensorload`
 - No LLM judge: every test is graded by code, so results are reproducible
 
 ## Usage
@@ -27,6 +27,12 @@ python stupidbench.py --provider openai --model gpt-4o-mini
 python stupidbench.py --provider openai --base-url http://localhost:11434/v1 --model llama3.1 --api-key-env NONE
 ```
 
+- Local model through tensorload, no server or key needed
+```bash
+pip install tensorload
+python stupidbench.py --provider tensorload --model opencompose/compose1
+```
+
 ### Setting the API key on Windows
 
 ```bat
@@ -40,20 +46,20 @@ $env:ANTHROPIC_API_KEY="your-key"
 $env:OPENAI_API_KEY="your-key"
 ```
 
-To read the key from a different environment variable, use `--api-key-env MY_VAR`. Use `--api-key-env NONE` for servers that need no key.
+To read the key from a different environment variable, use `--api-key-env MY_VAR`. Use `--api-key-env NONE` for servers that need no key. The `tensorload` provider needs no key.
 
 ## Options
 
 | Flag | Default | Description |
 |---|---|---|
-| `--provider` | required | `anthropic`, `openai` (any OpenAI-compatible API), `mock-oracle`, `mock-dumb` |
-| `--model` | required | Model name as the API expects it |
+| `--provider` | required | `anthropic`, `openai` (any OpenAI-compatible API), `tensorload` (local model), `mock-oracle`, `mock-dumb` |
+| `--model` | required | Model name as the API expects it. For `tensorload`, the repo or path passed to `tl.from_pretrained` |
 | `--base-url` | provider default | Custom endpoint, e.g. `http://localhost:11434/v1` |
 | `--api-key-env` | `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` | Env var holding the key, or `NONE` |
-| `--max-tokens` | `2048` | Max tokens per response (raise for reasoning models) |
-| `--temperature` | omitted | Only sent if set (some models reject it) |
+| `--max-tokens` | `2048` | Max tokens per response (raise for reasoning models). Ignored by `tensorload` |
+| `--temperature` | omitted | Only sent if set (some models reject it). Ignored by `tensorload` |
 | `--runs` | `1` | Repeat each test N times; the score uses the pass rate |
-| `--workers` | `8` | Parallel requests. Use `1`-`2` for local models |
+| `--workers` | `8` | Parallel requests. Use `1`-`2` for local models. `tensorload` calls are serialized regardless |
 | `--categories` | all | Comma list, e.g. `reasoning,facts` |
 | `--no-code-exec` | off | Skip the code category (see Safety) |
 | `--out` | `results` | Output folder for reports |
@@ -127,6 +133,28 @@ python stupidbench.py --provider openai --base-url http://localhost:11434/v1 --m
 - Use `--workers 1` or `2`. Local servers mostly queue parallel requests.
 - Skip `long_context` unless you raised the context window. Ollama's default is often 2k to 4k tokens, which truncates the 8k+ token prompts and makes the model fail for the wrong reason. For example, set `OLLAMA_CONTEXT_LENGTH=16384` before starting Ollama.
 - The progress counter only shows `done/total`, and API errors are reported at the end of the run. If it seems stuck, check the model name (`ollama list`) and the URL.
+
+## Running models with tensorload
+
+The `tensorload` provider loads a model directly in Python, with no server in between. It is the same as:
+
+```python
+import tensorload as tl
+
+model = tl.from_pretrained("opencompose/compose1")
+print(model.chat("Why is the sky blue?"))
+```
+
+```bash
+pip install tensorload
+python stupidbench.py --provider tensorload --model opencompose/compose1
+```
+
+- `--model` is whatever `tl.from_pretrained` accepts (a Hugging Face repo or a local path). The model is loaded once at startup.
+- `chat()` takes a single prompt string, so the system prompt and multi-turn messages (the sycophancy tests) are flattened into one transcript before each call.
+- Calls are serialized with a lock, so `--workers` has no speed effect. `--max-tokens` and `--temperature` are ignored.
+- Skip `long_context` unless the model's context window fits 8k+ tokens: `--categories arithmetic,reasoning,tokens,commonsense,facts,hallucination,sycophancy,instructions`.
+- If loading fails with a `MemoryError` inside `load_tokenizer_from_dir`, the model's `tokenizer.json` is probably oversized or corrupt, or you are on 32-bit Python. Check the file size and run 64-bit Python.
 
 ## Verify the harness (no API needed)
 
